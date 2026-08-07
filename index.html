@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>姿勢チェッカー</title>
+
+    <style>
+        body {
+            font-family: sans-serif;
+            text-align: center;
+            margin-top: 30px;
+        }
+
+        #status {
+            font-size: 2em;
+            margin: 20px;
+            white-space: pre-line;
+        }
+
+        .notMeasured {
+            color: gray
+        }
+
+
+        .measuring {
+            color: #4CAF50
+        }
+
+        .recording {
+            color: #2196F3
+        }
+
+        .finished {
+            color: #f44336
+        }
+
+        .good {
+            color: #6cc2ff;
+        }
+
+        .bad {
+            color: #ff8fb5;
+        }
+
+        button {
+            font-size: 1.2em;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            margin: 5px;
+        }
+
+        #startBtn {
+            background-color: #4CAF50;
+            color: white;
+        }
+
+        #stopBtn {
+            background-color: #f44336;
+            color: white;
+        }
+
+        #calBtn {
+            background-color: #2196F3;
+            color: white;
+        }
+
+        #csvBtn {
+            background-color: #FF9800;
+            color: white;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>姿勢チェッカー</h1>
+
+    <button id="startBtn">測定開始</button>
+    <button id="stopBtn">測定終了</button>
+    <button id="calBtn">良い姿勢を記録</button>
+    <button id="csvBtn">CSV保存</button>
+
+    <h2 id="status" class="notMeasured">未測定<br>測定を開始してください</h2>
+
+    <p>前後傾き β : <span id="beta">0</span>°</p>
+    <p>左右傾き γ : <span id="gamma">0</span>°</p>
+
+    <p>x軸加速度 Ax : <span id="ax">0</span></p>
+    <p>y軸加速度 Ay : <span id="ay">0</span></p>
+    <p>z軸加速度 Az : <span id="az">0</span></p>
+
+    <script>
+
+        let refBeta = null;
+        let refGamma = null;
+        let logData = [];
+        let lastLogTime = 0;
+        let isMeasuring = false;
+
+        const threshold = 15;
+
+        const betaText = document.getElementById("beta");
+        const gammaText = document.getElementById("gamma");
+        const status = document.getElementById("status");
+
+        const axText = document.getElementById("ax");
+        const ayText = document.getElementById("ay");
+        const azText = document.getElementById("az");
+
+        document.getElementById("startBtn").onclick = async () => {
+
+            if (
+                typeof DeviceOrientationEvent !== "undefined" &&
+                typeof DeviceOrientationEvent.requestPermission === "function"
+            ) {
+                try {
+                    const permission =
+                        await DeviceOrientationEvent.requestPermission();
+
+                    if (permission !== "granted") {
+                        alert("センサ利用が許可されませんでした");
+                        return;
+                    }
+                }
+                catch (e) {
+                    console.error(e);
+                }
+            }
+
+            startSensor();
+        };
+
+        document.getElementById("stopBtn").onclick = () => {
+            stopSensor();
+        };
+
+        document.getElementById("calBtn").onclick = () => {
+
+            if (currentBeta === null) return;
+
+            refBeta = currentBeta;
+            refGamma = currentGamma;
+
+            alert("現在の姿勢を基準として記録しました");
+        };
+
+        let currentBeta = null;
+        let currentGamma = null;
+
+        let currentAx = 0;
+        let currentAy = 0;
+        let currentAz = 0;
+
+
+
+        function orientationHandler(event) {
+
+            currentBeta = event.beta;
+            currentGamma = event.gamma;
+
+            betaText.textContent =
+                currentBeta.toFixed(1);
+
+            gammaText.textContent =
+                currentGamma.toFixed(1);
+
+            if (refBeta === null) return;
+
+            const diffBeta =
+                Math.abs(currentBeta - refBeta);
+
+            const diffGamma =
+                Math.abs(currentGamma - refGamma);
+
+            let state;
+
+            if (diffBeta > threshold || diffGamma > threshold) {
+
+                status.textContent = "姿勢が崩れています";
+                status.className = "bad";
+                state = "Bad";
+
+            } else {
+
+                status.textContent = "良い姿勢です";
+                status.className = "good";
+                state = "Good";
+            }
+
+            const now = Date.now();
+
+            if (now - lastLogTime > 1000) {
+
+                logData.push({
+
+                    time: new Date().toLocaleString(),
+
+                    beta: currentBeta.toFixed(1),
+
+                    gamma: currentGamma.toFixed(1),
+
+                    ax: currentAx.toFixed(2),
+
+                    ay: currentAy.toFixed(2),
+
+                    az: currentAz.toFixed(2),
+
+                    state: state
+
+                });
+
+                lastLogTime = now;
+            }
+        }
+
+
+        function motionHandler(event) {
+
+            const acc =
+                event.accelerationIncludingGravity;
+
+            currentAx = acc.x;
+            currentAy = acc.y;
+            currentAz = acc.z;
+
+            axText.textContent =
+                currentAx.toFixed(2);
+
+            ayText.textContent =
+                currentAy.toFixed(2);
+
+            azText.textContent =
+                currentAz.toFixed(2);
+        }
+
+
+        function startSensor() {
+
+            if (isMeasuring) {
+                return;
+            }
+
+            isMeasuring = true;
+
+            window.addEventListener(
+                "deviceorientation",
+                orientationHandler
+            );
+
+            window.addEventListener(
+                "devicemotion",
+                motionHandler
+            );
+
+            status.textContent = "測定中\n良い姿勢を記録してください";
+            status.className = "measuring";
+
+        }
+
+
+        function stopSensor() {
+
+            alert("測定を停止します");
+
+            window.removeEventListener(
+                "deviceorientation",
+                orientationHandler
+            );
+
+            window.removeEventListener(
+                "devicemotion",
+                motionHandler
+            );
+
+            isMeasuring = false;
+
+            status.textContent = "測定終了";
+            status.className = "finished";
+        }
+
+        // CSV保存関数
+        document
+            .getElementById("csvBtn")
+            .addEventListener("click", saveCSV);
+
+        function saveCSV() {
+
+            let csv =
+                "DateTime,Beta,Gamma,Ax,Ay,Az,State\n";
+
+            logData.forEach(row => {
+
+                csv +=
+                    `${row.time},` +
+                    `${row.beta},` +
+                    `${row.gamma},` +
+                    `${row.ax},` +
+                    `${row.ay},` +
+                    `${row.az},` +
+                    `${row.state}\n`;
+
+            });
+
+            const blob =
+                new Blob(
+                    [csv],
+                    { type: "text/csv" }
+                );
+
+            const url =
+                URL.createObjectURL(blob);
+
+            const a =
+                document.createElement("a");
+
+            a.href = url;
+
+            a.download =
+                "posture_log.csv";
+
+            a.click();
+
+            URL.revokeObjectURL(url);
+        }
+
+    </script>
+
+</body>
+
+</html>
